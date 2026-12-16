@@ -12,6 +12,7 @@ import '../../domain/entities/sync_summary.dart';
 import '../../domain/repositories/contacts_repository.dart';
 import '../datasources/contacts_local_datasource.dart';
 import '../datasources/contacts_remote_datasource.dart';
+import '../models/contact_dto.dart';
 
 class ContactsRepositoryImpl implements ContactsRepository {
   ContactsRepositoryImpl({
@@ -31,6 +32,7 @@ class ContactsRepositoryImpl implements ContactsRepository {
   final Future<void> Function()? onMutationQueued;
 
   bool _isLoadingPage = false;
+  bool _isRefreshing = false;
   int _latestSearchGeneration = 0;
   CancelToken? _activeSearchToken;
 
@@ -63,6 +65,18 @@ class ContactsRepositoryImpl implements ContactsRepository {
     return PaginationState(nextSkip: nextSkip, total: total, hasMore: hasMore);
   }
 
+  Future<UsersPageDto> _fetchUsersWithRetry({required int skip}) async {
+    try {
+      return await _remote.fetchUsers(limit: pageSize, skip: skip);
+    } on AppException catch (e) {
+      if (e.failure is TimeoutFailure && await _connectivity.isOnline) {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        return _remote.fetchUsers(limit: pageSize, skip: skip);
+      }
+      rethrow;
+    }
+  }
+
   @override
   Future<Failure?> loadNextPage() async {
     if (_isLoadingPage) return null;
@@ -75,10 +89,7 @@ class ContactsRepositoryImpl implements ContactsRepository {
 
     _isLoadingPage = true;
     try {
-      final page = await _remote.fetchUsers(
-        limit: pageSize,
-        skip: state.nextSkip,
-      );
+      final page = await _fetchUsersWithRetry(skip: state.nextSkip);
       final newNextSkip = state.nextSkip + page.users.length;
       await _local.upsertRemoteUsers(
         page.users,
@@ -99,12 +110,14 @@ class ContactsRepositoryImpl implements ContactsRepository {
 
   @override
   Future<Failure?> refreshContacts() async {
+    if (_isRefreshing) return null;
     if (!await _connectivity.isOnline) {
       return const OfflineFailure();
     }
 
+    _isRefreshing = true;
     try {
-      final page = await _remote.fetchUsers(limit: pageSize, skip: 0);
+      final page = await _fetchUsersWithRetry(skip: 0);
       final currentState = await getPaginationState();
       final preservedNextSkip = currentState.nextSkip > page.users.length
           ? currentState.nextSkip
@@ -123,6 +136,8 @@ class ContactsRepositoryImpl implements ContactsRepository {
       return e.failure;
     } catch (_) {
       return const UnknownFailure();
+    } finally {
+      _isRefreshing = false;
     }
   }
 
