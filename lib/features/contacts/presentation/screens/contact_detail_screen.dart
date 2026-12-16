@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../app/providers.dart';
 import '../../domain/entities/contact.dart';
@@ -89,10 +90,32 @@ class _DetailBody extends StatelessWidget {
     return s.isEmpty || s == 'null' ? null : s;
   }
 
+  Future<void> _launchAction(
+    BuildContext context,
+    Uri uri,
+    String failureMessage,
+  ) async {
+    var launched = false;
+    try {
+      if (await canLaunchUrl(uri)) {
+        launched = await launchUrl(uri);
+      }
+    } catch (_) {
+      launched = false;
+    }
+    if (!launched && context.mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(failureMessage)));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final extras = contact.additionalData;
+    final phone = _str(contact.phone);
+    final email = _str(contact.email);
 
     final company = extras['company'] is Map<String, dynamic>
         ? extras['company'] as Map<String, dynamic>
@@ -203,6 +226,23 @@ class _DetailBody extends StatelessWidget {
               ),
             ),
           ),
+          const SizedBox(height: 12),
+          _QuickActionRow(
+            onCall: phone == null
+                ? null
+                : () => _launchAction(
+                      context,
+                      Uri(scheme: 'tel', path: phone),
+                      'No phone app available to place a call',
+                    ),
+            onEmail: email == null
+                ? null
+                : () => _launchAction(
+                      context,
+                      Uri(scheme: 'mailto', path: email),
+                      'No email app available to send an email',
+                    ),
+          ),
           if (contactRows.isNotEmpty) ...[
             const SizedBox(height: 12),
             _InfoSectionCard(title: 'Contact Info', items: contactRows),
@@ -217,6 +257,53 @@ class _DetailBody extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+class _QuickActionRow extends StatelessWidget {
+  const _QuickActionRow({
+    required this.onCall,
+    required this.onEmail,
+  });
+
+  final VoidCallback? onCall;
+  final VoidCallback? onEmail;
+
+  @override
+  Widget build(BuildContext context) {
+    final buttonStyle = FilledButton.styleFrom(
+      minimumSize: const Size.fromHeight(48),
+      shape: const StadiumBorder(),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+    );
+
+    return Row(
+      children: [
+        Expanded(
+          child: FilledButton.tonalIcon(
+            style: buttonStyle,
+            onPressed: onCall,
+            icon: const Icon(Icons.call_outlined, size: 20),
+            label: const FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text('Call', maxLines: 1),
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: FilledButton.tonalIcon(
+            style: buttonStyle,
+            onPressed: onEmail,
+            icon: const Icon(Icons.mail_outline, size: 20),
+            label: const FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text('Email', maxLines: 1),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

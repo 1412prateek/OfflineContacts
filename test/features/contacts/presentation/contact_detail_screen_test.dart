@@ -64,7 +64,48 @@ void main() {
     expect(find.text('Dooley, Kozey and Cronin'), findsOneWidget);
     expect(find.text('Phone'), findsNothing);
     expect(find.text('null'), findsNothing);
+    expect(find.text('Call'), findsOneWidget);
+    expect(find.text('Email'), findsNWidgets(2));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ContactDetailScreen enables Call/Email when present and disables when missing', (tester) async {
+    final now = DateTime.utc(2026, 12, 16, 12, 0);
+    final contact = Contact(
+      localId: 'c2',
+      firstName: 'Elena',
+      lastName: 'Rostova',
+      email: 'elena.rostova@studio.io',
+      phone: null,
+      createdAt: now,
+      updatedAt: now,
+      syncStatus: ContactSyncStatus.synced,
+    );
+
+    when(() => repo.watchContact('c2')).thenAnswer((_) => Stream.value(contact));
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          contactsRepositoryProvider.overrideWithValue(repo),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const ContactDetailScreen(localId: 'c2'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final callButton = tester.widget<FilledButton>(
+      find.ancestor(of: find.text('Call'), matching: find.byType(FilledButton)),
+    );
+    final emailButton = tester.widget<FilledButton>(
+      find.ancestor(of: find.text('Email'), matching: find.byType(FilledButton)),
+    );
+
+    expect(callButton.onPressed, isNull);
+    expect(emailButton.onPressed, isNotNull);
   });
 }
 
