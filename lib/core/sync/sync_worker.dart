@@ -164,11 +164,21 @@ class SyncWorker {
               ..where((t) => t.localId.equals(item.contactLocalId)))
             .getSingleOrNull();
         if (contact != null && contact.remoteId == null) {
+          final existingWithRemoteId = await (_db.select(_db.contacts)
+                ..where((t) =>
+                    t.remoteId.equals(assignedRemoteId) &
+                    t.localId.isNotValue(item.contactLocalId))
+                ..limit(1))
+              .getSingleOrNull();
           await (_db.update(_db.contacts)
                 ..where((t) => t.localId.equals(item.contactLocalId)))
               .write(
             db.ContactsCompanion(
-              remoteId: Value(assignedRemoteId),
+              // DummyJSON POST /users/add always returns simulated id 209;
+              // avoid UNIQUE constraint failure if another row already holds it.
+              remoteId: existingWithRemoteId == null
+                  ? Value(assignedRemoteId)
+                  : const Value.absent(),
               isLocal: const Value(true),
             ),
           );

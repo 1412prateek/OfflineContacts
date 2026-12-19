@@ -274,6 +274,43 @@ void main() {
       verify(() => remote.createUser(any())).called(1);
       verifyNever(() => remote.updateUser(any(), any()));
     });
+
+    test('handles duplicate simulated remoteId 209 across multiple local CREATEs without UNIQUE error', () async {
+      final first = await local.createLocalContact(
+        firstName: 'First Local',
+        email: 'first@example.com',
+        phone: '1234567',
+        now: clock.now(),
+      );
+      final second = await local.createLocalContact(
+        firstName: 'Second Local',
+        email: 'second@example.com',
+        phone: '1234568',
+        now: clock.now(),
+      );
+
+      when(() => connectivity.isOnline).thenAnswer((_) async => true);
+      when(() => remote.createUser(any())).thenAnswer((_) async => 209);
+
+      await worker.drain();
+
+      expect(await database.select(database.syncQueue).get(), isEmpty);
+
+      final firstRow = await (database.select(database.contacts)
+            ..where((t) => t.localId.equals(first.localId)))
+          .getSingle();
+      final secondRow = await (database.select(database.contacts)
+            ..where((t) => t.localId.equals(second.localId)))
+          .getSingle();
+
+      expect(firstRow.syncStatus, 'synced');
+      expect(firstRow.remoteId, 209);
+      expect(firstRow.isLocal, isTrue);
+
+      expect(secondRow.syncStatus, 'synced');
+      expect(secondRow.remoteId, isNull);
+      expect(secondRow.isLocal, isTrue);
+    });
   });
 }
 
